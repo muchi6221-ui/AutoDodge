@@ -77,21 +77,31 @@ class GameAccessibilityService : AccessibilityService() {
     fun isAutoRunning() = autoRunning
 
     private fun detectIce(bitmap: Bitmap): IntArray {
+        // The supplied game has three lanes centered at roughly 25%, 50%, and 75%.
+        // Scan the lower-middle road area where incoming cars and ice patches approach.
         val w = bitmap.width
         val h = bitmap.height
-        val centers = intArrayOf((w * .37f).toInt(), (w * .50f).toInt(), (w * .63f).toInt())
+        val centers = intArrayOf((w * .25f).toInt(), (w * .50f).toInt(), (w * .75f).toInt())
         val scores = IntArray(3)
-        val top = (h * .59f).toInt()
-        val bottom = (h * .79f).toInt()
+        val top = (h * .43f).toInt()
+        val bottom = (h * .73f).toInt()
         for (lane in 0..2) {
             val cx = centers[lane]
-            val x0 = (cx - w * .045f).toInt().coerceAtLeast(0)
-            val x1 = (cx + w * .045f).toInt().coerceAtMost(w - 1)
+            val half = (w * .065f).toInt()
+            val x0 = (cx - half).coerceAtLeast(0)
+            val x1 = (cx + half).coerceAtMost(w - 1)
             var hits = 0
-            for (y in top until bottom step 3) for (x in x0..x1 step 3) {
-                val c = bitmap.getPixel(x, y)
-                val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
-                if (r > 155 && g > 165 && b > 175 && b >= r - 8 && abs(r - g) < 75) hits++
+            for (y in top until bottom step 3) {
+                for (x in x0..x1 step 3) {
+                    val c = bitmap.getPixel(x, y)
+                    val r = Color.red(c)
+                    val g = Color.green(c)
+                    val b = Color.blue(c)
+                    // Ice is pale blue; rival cars are saturated red.
+                    val ice = b > 145 && g > 135 && b > r * 1.08f && (b - r) > 18
+                    val redCar = r > 155 && r > g * 1.35f && r > b * 1.25f && g < 145
+                    if (ice || redCar) hits++
+                }
             }
             scores[lane] = hits
         }
