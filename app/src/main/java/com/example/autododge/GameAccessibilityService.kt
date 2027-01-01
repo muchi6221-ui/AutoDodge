@@ -81,11 +81,11 @@ class GameAccessibilityService : AccessibilityService() {
         val w = bitmap.width
         val h = bitmap.height
         // Three lane centers in the gameplay view.
-        val centers = intArrayOf((w * .315f).toInt(), (w * .50f).toInt(), (w * .685f).toInt())
+        val centers = intArrayOf((w * .22f).toInt(), (w * .50f).toInt(), (w * .78f).toInt())
         val scores = IntArray(3)
-        val top = (h * .34f).toInt()
-        val bottom = (h * .72f).toInt()
-        val half = (w * .065f).toInt()
+        val top = (h * .28f).toInt()
+        val bottom = (h * .78f).toInt()
+        val half = (w * .075f).toInt()
         for (lane in 0..2) {
             val cx = centers[lane]
             val x0 = (cx - half).coerceAtLeast(0)
