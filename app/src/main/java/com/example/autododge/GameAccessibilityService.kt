@@ -21,7 +21,7 @@ class GameAccessibilityService : AccessibilityService() {
     private var lastMoveAt = 0L
     private var screenshotBusy = false
 
-    private val scan = object : Runnable {
+    private val scan: Runnable = object : Runnable {
         override fun run() {
             if (!autoRunning || Build.VERSION.SDK_INT < 30 || screenshotBusy) return
             screenshotBusy = true
