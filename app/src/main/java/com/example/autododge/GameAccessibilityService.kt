@@ -91,6 +91,7 @@ class GameAccessibilityService : AccessibilityService() {
             val x0 = (cx - half).coerceAtLeast(0)
             val x1 = (cx + half).coerceAtMost(w - 1)
             var hits = 0
+            var whiteObjectHits = 0
             for (y in top until bottom step 3) {
                 for (x in x0..x1 step 3) {
                     val c = bitmap.getPixel(x, y)
@@ -99,10 +100,15 @@ class GameAccessibilityService : AccessibilityService() {
                     val b = Color.blue(c)
                     val ice = b > 145 && g > 130 && b > r * 1.08f && b - r > 18
                     val redCar = r > 145 && r > g * 1.30f && r > b * 1.20f && g < 155
+                    // White vehicles and snowmen: count neutral bright pixels separately
+                    // so small white road markings do not trigger avoidance by themselves.
+                    val brightWhite = r > 205 && g > 205 && b > 205 &&
+                        abs(r - g) < 32 && abs(g - b) < 32 && abs(r - b) < 32
                     if (ice || redCar) hits++
+                    if (brightWhite) whiteObjectHits++
                 }
             }
-            scores[lane] = hits
+            scores[lane] = maxOf(hits, whiteObjectHits / 3)
         }
         return scores
     }
