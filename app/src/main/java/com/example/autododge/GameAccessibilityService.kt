@@ -33,14 +33,30 @@ class GameAccessibilityService : AccessibilityService() {
                     override fun onSuccess(result: ScreenshotResult) {
                         try {
                             val buffer = result.hardwareBuffer
-                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                            if (bitmap != null) {
-                                val obstacles = detectObstacles(bitmap)
-                                diagnostic = "Экран ${bitmap.width}×${bitmap.height}; полосы: ${obstacles.joinToString(",")}; полоса авто: ${currentLane + 1}"
-                                bitmap.recycle()
-                                chooseLane(obstacles)
-                            } else { diagnostic = "Ошибка: снимок пустой" }
-                            buffer.close()
+                            try {
+                                val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                if (hardwareBitmap != null) {
+                                    // Accessibility screenshots arrive as HARDWARE bitmaps.
+                                    // getPixel() is unsupported on them, so copy to software first.
+                                    val softwareBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                    if (softwareBitmap != null) {
+                                        try {
+                                            val obstacles = detectObstacles(softwareBitmap)
+                                            diagnostic = "Экран ${softwareBitmap.width}×${softwareBitmap.height}; полосы: ${obstacles.joinToString(",")}; полоса авто: ${currentLane + 1}"
+                                            chooseLane(obstacles)
+                                        } finally {
+                                            softwareBitmap.recycle()
+                                        }
+                                    } else {
+                                        diagnostic = "Ошибка: не удалось преобразовать снимок в обычный Bitmap"
+                                    }
+                                    hardwareBitmap.recycle()
+                                } else {
+                                    diagnostic = "Ошибка: снимок пустой"
+                                }
+                            } finally {
+                                buffer.close()
+                            }
                         } catch (e: Exception) { diagnostic = "Ошибка обработки снимка: ${e.message}" }
                         screenshotBusy = false
                         if (autoRunning) handler.postDelayed(scan, 400)
