@@ -30,7 +30,7 @@ jobs:
           fi
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          yes | "$SDKMANAGER" --licenses
+          yes | "$SDKMANAGER" --licenses || true
       - name: Install Android platform
         run: '"$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"'
       - name: Set up Gradle
