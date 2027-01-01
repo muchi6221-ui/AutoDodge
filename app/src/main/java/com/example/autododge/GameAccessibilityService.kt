@@ -41,14 +41,14 @@ class GameAccessibilityService : AccessibilityService() {
                                 chooseLane(obstacles)
                             } else { diagnostic = "Ошибка: снимок пустой" }
                             buffer.close()
-                        } catch (_: Exception) { }
+                        } catch (e: Exception) { diagnostic = "Ошибка обработки снимка: ${e.message}" }
                         screenshotBusy = false
-                        if (autoRunning) handler.postDelayed(scan, 220)
+                        if (autoRunning) handler.postDelayed(scan, 400)
                     }
                     override fun onFailure(errorCode: Int) {
-                        diagnostic = "Не удалось снять экран, код $errorCode"
+                        diagnostic = if (errorCode == 3) "Слишком частые снимки; повтор через 600 мс" else "Не удалось снять экран, код $errorCode"
                         screenshotBusy = false
-                        if (autoRunning) handler.postDelayed(scan, 450)
+                        if (autoRunning) handler.postDelayed(scan, 600)
                     }
                 }
             )
