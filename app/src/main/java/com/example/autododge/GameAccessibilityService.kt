@@ -81,11 +81,11 @@ class GameAccessibilityService : AccessibilityService() {
         val w = bitmap.width
         val h = bitmap.height
         // Three lane centers in the gameplay view.
-        val centers = intArrayOf((w * .25f).toInt(), (w * .50f).toInt(), (w * .75f).toInt())
+        val centers = intArrayOf((w * .22f).toInt(), (w * .50f).toInt(), (w * .78f).toInt())
         val scores = IntArray(3)
-        val top = (h * .47f).toInt()
-        val bottom = (h * .84f).toInt()
-        val half = (w * .09f).toInt()
+        val top = (h * .38f).toInt()
+        val bottom = (h * .88f).toInt()
+        val half = (w * .11f).toInt()
         for (lane in 0..2) {
             val cx = centers[lane]
             val x0 = (cx - half).coerceAtLeast(0)
@@ -117,7 +117,7 @@ class GameAccessibilityService : AccessibilityService() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastMoveAt < 700) return
         // Lower threshold makes smaller/distant obstacles trigger an early lane change.
-        val threshold = 8
+        val threshold = 5
         if (scores[currentLane] < threshold) return
         val candidates = (0..2).filter { it != currentLane && scores[it] < threshold }
         if (candidates.isEmpty()) return
