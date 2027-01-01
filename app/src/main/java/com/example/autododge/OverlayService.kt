@@ -15,42 +15,61 @@ import android.widget.TextView
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private var panel: LinearLayout? = null
+    private var controls: LinearLayout? = null
     private var status: TextView? = null
+    private var collapsed = false
 
     override fun onCreate() {
         super.onCreate()
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(14, 12, 14, 12)
+            setPadding(10, 8, 10, 8)
             setBackgroundColor(0xEE20242B.toInt())
+        }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val header = TextView(this).apply {
             text = "AUTO DODGE  •  EXPERIMENTAL"
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 16f
-            setPadding(4, 4, 4, 10)
+            textSize = 14f
+            setPadding(4, 8, 12, 8)
         }
-        layout.addView(header)
+        headerRow.addView(header, LinearLayout.LayoutParams(0, -2, 1f))
+        headerRow.addView(Button(this).apply {
+            text = "—"
+            contentDescription = "Свернуть меню"
+            setOnClickListener { toggleCollapsed() }
+        })
+        layout.addView(headerRow)
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        controls = body
         status = TextView(this).apply {
             text = serviceStatus()
             setTextColor(0xFFDDDDDD.toInt())
             textSize = 12f
             setPadding(4, 0, 4, 8)
         }
-        layout.addView(status)
-        layout.addView(actionButton("▶ Запустить автоуклонение") {
+        body.addView(status)
+        body.addView(actionButton("▶ Запустить автоуклонение") {
             val ok = GameAccessibilityService.instance?.startAuto() == true
             status?.text = if (ok) "Автоуклонение включено. Экспериментальный режим." else "Служба недоступна или Android ниже 11. Проверь специальные возможности."
         })
-        layout.addView(actionButton("■ Остановить автоуклонение") {
+        body.addView(actionButton("■ Остановить автоуклонение") {
             GameAccessibilityService.instance?.stopAuto()
             refreshStatus()
         })
-        layout.addView(actionButton("Тест: свайп влево") { GameAccessibilityService.instance?.swipeLeft(); refreshStatus() })
-        layout.addView(actionButton("Тест: свайп вправо") { GameAccessibilityService.instance?.swipeRight(); refreshStatus() })
-        layout.addView(actionButton("Закрыть меню") { stopSelf() })
+        body.addView(actionButton("Тест: свайп влево") { GameAccessibilityService.instance?.swipeLeft(); refreshStatus() })
+        body.addView(actionButton("Тест: свайп вправо") { GameAccessibilityService.instance?.swipeRight(); refreshStatus() })
+        body.addView(actionButton("Закрыть меню") { stopSelf() })
+        layout.addView(body)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -72,6 +91,11 @@ class OverlayService : Service() {
         })
         wm.addView(layout, params)
         panel = layout
+    }
+
+    private fun toggleCollapsed() {
+        collapsed = !collapsed
+        controls?.visibility = if (collapsed) android.view.View.GONE else android.view.View.VISIBLE
     }
 
     private fun serviceStatus() = if (GameAccessibilityService.instance != null)
