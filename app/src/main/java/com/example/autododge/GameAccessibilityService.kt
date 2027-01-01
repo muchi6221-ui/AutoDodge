@@ -13,7 +13,7 @@ import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import kotlin.math.abs
 
-/** Experimental three-lane vision controller tuned to the supplied road-game clip. */
+/** Experimental three-lane vision controller. */
 class GameAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var autoRunning = false
@@ -34,18 +34,18 @@ class GameAccessibilityService : AccessibilityService() {
                             val buffer = result.hardwareBuffer
                             val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                             if (bitmap != null) {
-                                val obstacles = detectIce(bitmap)
+                                val obstacles = detectObstacles(bitmap)
                                 bitmap.recycle()
                                 chooseLane(obstacles)
                             }
                             buffer.close()
                         } catch (_: Exception) { }
                         screenshotBusy = false
-                        if (autoRunning) handler.postDelayed(scan, 300)
+                        if (autoRunning) handler.postDelayed(scan, 220)
                     }
                     override fun onFailure(errorCode: Int) {
                         screenshotBusy = false
-                        if (autoRunning) handler.postDelayed(scan, 500)
+                        if (autoRunning) handler.postDelayed(scan, 450)
                     }
                 }
             )
@@ -64,6 +64,7 @@ class GameAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 30) return false
         autoRunning = true
         currentLane = 1
+        lastMoveAt = 0L
         handler.removeCallbacks(scan)
         handler.post(scan)
         return true
@@ -76,18 +77,17 @@ class GameAccessibilityService : AccessibilityService() {
 
     fun isAutoRunning() = autoRunning
 
-    private fun detectIce(bitmap: Bitmap): IntArray {
-        // The supplied game has three lanes centered at roughly 25%, 50%, and 75%.
-        // Scan the lower-middle road area where incoming cars and ice patches approach.
+    private fun detectObstacles(bitmap: Bitmap): IntArray {
         val w = bitmap.width
         val h = bitmap.height
+        // Three lane centers in the gameplay view.
         val centers = intArrayOf((w * .25f).toInt(), (w * .50f).toInt(), (w * .75f).toInt())
         val scores = IntArray(3)
-        val top = (h * .43f).toInt()
-        val bottom = (h * .73f).toInt()
+        val top = (h * .40f).toInt()
+        val bottom = (h * .74f).toInt()
+        val half = (w * .065f).toInt()
         for (lane in 0..2) {
             val cx = centers[lane]
-            val half = (w * .065f).toInt()
             val x0 = (cx - half).coerceAtLeast(0)
             val x1 = (cx + half).coerceAtMost(w - 1)
             var hits = 0
@@ -97,9 +97,8 @@ class GameAccessibilityService : AccessibilityService() {
                     val r = Color.red(c)
                     val g = Color.green(c)
                     val b = Color.blue(c)
-                    // Ice is pale blue; rival cars are saturated red.
-                    val ice = b > 145 && g > 135 && b > r * 1.08f && (b - r) > 18
-                    val redCar = r > 155 && r > g * 1.35f && r > b * 1.25f && g < 145
+                    val ice = b > 145 && g > 130 && b > r * 1.08f && b - r > 18
+                    val redCar = r > 145 && r > g * 1.30f && r > b * 1.20f && g < 155
                     if (ice || redCar) hits++
                 }
             }
@@ -110,14 +109,20 @@ class GameAccessibilityService : AccessibilityService() {
 
     private fun chooseLane(scores: IntArray) {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastMoveAt < 850) return
-        val threshold = 18
+        if (now - lastMoveAt < 700) return
+        // Lower threshold makes smaller/distant obstacles trigger an early lane change.
+        val threshold = 8
         if (scores[currentLane] < threshold) return
         val candidates = (0..2).filter { it != currentLane && scores[it] < threshold }
         if (candidates.isEmpty()) return
-        val target = candidates.minByOrNull { abs(it - currentLane) } ?: return
+        val target = candidates.minWithOrNull(
+            compareBy<Int> { scores[it] }.thenBy { abs(it - currentLane) }
+        ) ?: return
         val moved = if (target < currentLane) swipeLeft() else swipeRight()
-        if (moved) { currentLane = target; lastMoveAt = now }
+        if (moved) {
+            currentLane = target
+            lastMoveAt = now
+        }
     }
 
     fun swipeLeft(): Boolean = swipe(0.72f, 0.72f, 0.28f, 0.72f)
