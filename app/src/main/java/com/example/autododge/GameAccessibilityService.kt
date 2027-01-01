@@ -80,35 +80,83 @@ class GameAccessibilityService : AccessibilityService() {
     private fun detectObstacles(bitmap: Bitmap): IntArray {
         val w = bitmap.width
         val h = bitmap.height
-        // Three lane centers in the gameplay view.
         val centers = intArrayOf((w * .22f).toInt(), (w * .50f).toInt(), (w * .78f).toInt())
         val scores = IntArray(3)
         val top = (h * .38f).toInt()
         val bottom = (h * .88f).toInt()
         val half = (w * .11f).toInt()
+        val step = 3
+
         for (lane in 0..2) {
             val cx = centers[lane]
             val x0 = (cx - half).coerceAtLeast(0)
             val x1 = (cx + half).coerceAtMost(w - 1)
-            var hits = 0
-            var whiteObjectHits = 0
-            for (y in top until bottom step 3) {
-                for (x in x0..x1 step 3) {
+            val cols = ((x1 - x0) / step) + 1
+            val rows = ((bottom - top) / step) + 1
+            val white = Array(rows) { BooleanArray(cols) }
+            var coloredHits = 0
+
+            for (ry in 0 until rows) {
+                val y = top + ry * step
+                if (y >= bottom) continue
+                for (rx in 0 until cols) {
+                    val x = x0 + rx * step
+                    if (x > x1) continue
                     val c = bitmap.getPixel(x, y)
                     val r = Color.red(c)
                     val g = Color.green(c)
                     val b = Color.blue(c)
+
+                    // Blue/cyan ice and strongly red vehicles.
                     val ice = b > 145 && g > 130 && b > r * 1.08f && b - r > 18
                     val redCar = r > 145 && r > g * 1.30f && r > b * 1.20f && g < 155
-                    // White vehicles and snowmen: count neutral bright pixels separately
-                    // so small white road markings do not trigger avoidance by themselves.
-                    val brightWhite = r > 205 && g > 205 && b > 205 &&
+                    if (ice || redCar) coloredHits++
+
+                    // Do not treat individual white snowflakes as obstacles.
+                    // White objects count only when they form a sizeable connected shape.
+                    white[ry][rx] = r > 205 && g > 205 && b > 205 &&
                         abs(r - g) < 32 && abs(g - b) < 32 && abs(r - b) < 32
-                    if (ice || redCar) hits++
-                    if (brightWhite) whiteObjectHits++
                 }
             }
-            scores[lane] = maxOf(hits, whiteObjectHits / 3)
+
+            val seen = Array(rows) { BooleanArray(cols) }
+            var largeWhiteObjects = 0
+            for (ry in 0 until rows) {
+                for (rx in 0 until cols) {
+                    if (!white[ry][rx] || seen[ry][rx]) continue
+                    val queue = ArrayDeque<Pair<Int, Int>>()
+                    queue.add(ry to rx)
+                    seen[ry][rx] = true
+                    var area = 0
+                    var minY = ry
+                    var maxY = ry
+                    var minX = rx
+                    var maxX = rx
+                    while (queue.isNotEmpty()) {
+                        val (cy, cx2) = queue.removeFirst()
+                        area++
+                        minY = minOf(minY, cy)
+                        maxY = maxOf(maxY, cy)
+                        minX = minOf(minX, cx2)
+                        maxX = maxOf(maxX, cx2)
+                        val neighbors = arrayOf(
+                            (cy - 1) to cx2, (cy + 1) to cx2,
+                            cy to (cx2 - 1), cy to (cx2 + 1)
+                        )
+                        for ((ny, nx) in neighbors) {
+                            if (ny in 0 until rows && nx in 0 until cols &&
+                                white[ny][nx] && !seen[ny][nx]) {
+                                seen[ny][nx] = true
+                                queue.add(ny to nx)
+                            }
+                        }
+                    }
+                    if (area >= 12 && maxY - minY >= 3 && maxX - minX >= 2) {
+                        largeWhiteObjects += area
+                    }
+                }
+            }
+            scores[lane] = maxOf(coloredHits, largeWhiteObjects / 3)
         }
         return scores
     }
@@ -116,7 +164,6 @@ class GameAccessibilityService : AccessibilityService() {
     private fun chooseLane(scores: IntArray) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastMoveAt < 700) return
-        // Lower threshold makes smaller/distant obstacles trigger an early lane change.
         val threshold = 5
         if (scores[currentLane] < threshold) return
         val candidates = (0..2).filter { it != currentLane && scores[it] < threshold }
