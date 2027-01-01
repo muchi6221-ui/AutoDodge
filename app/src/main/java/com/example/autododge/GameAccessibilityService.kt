@@ -1,0 +1,138 @@
+package com.example.autododge
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityService.ScreenshotResult
+import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback
+import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Path
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.accessibility.AccessibilityEvent
+import kotlin.math.abs
+
+/** Experimental three-lane vision controller tuned to the supplied road-game clip. */
+class GameAccessibilityService : AccessibilityService() {
+    private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var autoRunning = false
+    private var currentLane = 1
+    private var lastMoveAt = 0L
+    private var screenshotBusy = false
+
+    private val scan = object : Runnable {
+        override fun run() {
+            if (!autoRunning || Build.VERSION.SDK_INT < 30 || screenshotBusy) return
+            screenshotBusy = true
+            takeScreenshot(
+                android.view.Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        try {
+                            val buffer = result.hardwareBuffer
+                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                            if (bitmap != null) {
+                                val obstacles = detectIce(bitmap)
+                                bitmap.recycle()
+                                chooseLane(obstacles)
+                            }
+                            buffer.close()
+                        } catch (_: Exception) { }
+                        screenshotBusy = false
+                        if (autoRunning) handler.postDelayed(scan, 300)
+                    }
+                    override fun onFailure(errorCode: Int) {
+                        screenshotBusy = false
+                        if (autoRunning) handler.postDelayed(scan, 500)
+                    }
+                }
+            )
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { }
+    override fun onInterrupt() { stopAuto() }
+
+    fun startAuto(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        autoRunning = true
+        currentLane = 1
+        handler.removeCallbacks(scan)
+        handler.post(scan)
+        return true
+    }
+
+    fun stopAuto() {
+        autoRunning = false
+        handler.removeCallbacks(scan)
+    }
+
+    fun isAutoRunning() = autoRunning
+
+    private fun detectIce(bitmap: Bitmap): IntArray {
+        val w = bitmap.width
+        val h = bitmap.height
+        val centers = intArrayOf((w * .37f).toInt(), (w * .50f).toInt(), (w * .63f).toInt())
+        val scores = IntArray(3)
+        val top = (h * .59f).toInt()
+        val bottom = (h * .79f).toInt()
+        for (lane in 0..2) {
+            val cx = centers[lane]
+            val x0 = (cx - w * .045f).toInt().coerceAtLeast(0)
+            val x1 = (cx + w * .045f).toInt().coerceAtMost(w - 1)
+            var hits = 0
+            for (y in top until bottom step 3) for (x in x0..x1 step 3) {
+                val c = bitmap.getPixel(x, y)
+                val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+                if (r > 155 && g > 165 && b > 175 && b >= r - 8 && abs(r - g) < 75) hits++
+            }
+            scores[lane] = hits
+        }
+        return scores
+    }
+
+    private fun chooseLane(scores: IntArray) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastMoveAt < 850) return
+        val threshold = 18
+        if (scores[currentLane] < threshold) return
+        val candidates = (0..2).filter { it != currentLane && scores[it] < threshold }
+        if (candidates.isEmpty()) return
+        val target = candidates.minByOrNull { abs(it - currentLane) } ?: return
+        val moved = if (target < currentLane) swipeLeft() else swipeRight()
+        if (moved) { currentLane = target; lastMoveAt = now }
+    }
+
+    fun swipeLeft(): Boolean = swipe(0.72f, 0.72f, 0.28f, 0.72f)
+    fun swipeRight(): Boolean = swipe(0.28f, 0.72f, 0.72f, 0.72f)
+
+    private fun swipe(x1: Float, y1: Float, x2: Float, y2: Float): Boolean {
+        val dm = resources.displayMetrics
+        val path = Path().apply {
+            moveTo(dm.widthPixels * x1, dm.heightPixels * y1)
+            lineTo(dm.widthPixels * x2, dm.heightPixels * y2)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 160))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    override fun onDestroy() {
+        stopAuto()
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile var instance: GameAccessibilityService? = null
+            private set
+    }
+}
