@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AUTO DODGE</string>
+    <string name="accessibility_description">Accessibility support for optional game controls.</string>
+</resources>
