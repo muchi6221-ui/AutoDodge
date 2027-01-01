@@ -17,6 +17,7 @@ import kotlin.math.abs
 class GameAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var autoRunning = false
+    @Volatile private var diagnostic = "Ожидание запуска"
     private var currentLane = 1
     private var lastMoveAt = 0L
     private var screenshotBusy = false
@@ -35,15 +36,17 @@ class GameAccessibilityService : AccessibilityService() {
                             val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                             if (bitmap != null) {
                                 val obstacles = detectObstacles(bitmap)
+                                diagnostic = "Экран ${bitmap.width}×${bitmap.height}; полосы: ${obstacles.joinToString(",")}; полоса авто: ${currentLane + 1}"
                                 bitmap.recycle()
                                 chooseLane(obstacles)
-                            }
+                            } else { diagnostic = "Ошибка: снимок пустой" }
                             buffer.close()
                         } catch (_: Exception) { }
                         screenshotBusy = false
                         if (autoRunning) handler.postDelayed(scan, 220)
                     }
                     override fun onFailure(errorCode: Int) {
+                        diagnostic = "Не удалось снять экран, код $errorCode"
                         screenshotBusy = false
                         if (autoRunning) handler.postDelayed(scan, 450)
                     }
@@ -63,6 +66,7 @@ class GameAccessibilityService : AccessibilityService() {
     fun startAuto(): Boolean {
         if (Build.VERSION.SDK_INT < 30) return false
         autoRunning = true
+        diagnostic = "Запущено: ожидаю снимок экрана…"
         currentLane = 1
         lastMoveAt = 0L
         handler.removeCallbacks(scan)
@@ -76,6 +80,7 @@ class GameAccessibilityService : AccessibilityService() {
     }
 
     fun isAutoRunning() = autoRunning
+    fun diagnosticStatus() = diagnostic
 
     private fun detectObstacles(bitmap: Bitmap): IntArray {
         val w = bitmap.width
@@ -165,13 +170,14 @@ class GameAccessibilityService : AccessibilityService() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastMoveAt < 700) return
         val threshold = 5
-        if (scores[currentLane] < threshold) return
+        if (scores[currentLane] < threshold) { diagnostic += "; препятствие не найдено"; return }
         val candidates = (0..2).filter { it != currentLane && scores[it] < threshold }
-        if (candidates.isEmpty()) return
+        if (candidates.isEmpty()) { diagnostic += "; свободной полосы нет"; return }
         val target = candidates.minWithOrNull(
             compareBy<Int> { scores[it] }.thenBy { abs(it - currentLane) }
         ) ?: return
         val moved = if (target < currentLane) swipeLeft() else swipeRight()
+        diagnostic += if (moved) "; свайп в ${target + 1}-ю полосу отправлен" else "; свайп не отправлен"
         if (moved) {
             currentLane = target
             lastMoveAt = now
