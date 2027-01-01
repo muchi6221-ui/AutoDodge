@@ -103,10 +103,56 @@ class GameAccessibilityService : AccessibilityService() {
         val h = bitmap.height
         val centers = intArrayOf((w * .22f).toInt(), (w * .50f).toInt(), (w * .78f).toInt())
         val scores = IntArray(3)
-        val top = (h * .38f).toInt()
-        val bottom = (h * .88f).toInt()
-        val half = (w * .11f).toInt()
+
+        // Only inspect the approach area immediately in front of the player's car.
+        // Narrow lane windows exclude the dashed lane dividers and roadside scenery.
+        val top = (h * .52f).toInt()
+        val bottom = (h * .82f).toInt()
+        val half = (w * .085f).toInt()
         val step = 3
+
+        fun countObjects(mask: Array<BooleanArray>, minArea: Int): Int {
+            val rows = mask.size
+            if (rows == 0) return 0
+            val cols = mask[0].size
+            val seen = Array(rows) { BooleanArray(cols) }
+            var count = 0
+            for (sy in 0 until rows) {
+                for (sx in 0 until cols) {
+                    if (!mask[sy][sx] || seen[sy][sx]) continue
+                    val queue = ArrayDeque<Pair<Int, Int>>()
+                    queue.add(sy to sx)
+                    seen[sy][sx] = true
+                    var area = 0
+                    var minY = sy
+                    var maxY = sy
+                    var minX = sx
+                    var maxX = sx
+                    while (queue.isNotEmpty()) {
+                        val (cy, cx) = queue.removeFirst()
+                        area++
+                        minY = minOf(minY, cy)
+                        maxY = maxOf(maxY, cy)
+                        minX = minOf(minX, cx)
+                        maxX = maxOf(maxX, cx)
+                        for (dy in -1..1) {
+                            for (dx in -1..1) {
+                                if (dy == 0 && dx == 0) continue
+                                val ny = cy + dy
+                                val nx = cx + dx
+                                if (ny in 0 until rows && nx in 0 until cols &&
+                                    mask[ny][nx] && !seen[ny][nx]) {
+                                    seen[ny][nx] = true
+                                    queue.add(ny to nx)
+                                }
+                            }
+                        }
+                    }
+                    if (area >= minArea && maxY - minY >= 2 && maxX - minX >= 2) count++
+                }
+            }
+            return count
+        }
 
         for (lane in 0..2) {
             val cx = centers[lane]
@@ -114,8 +160,9 @@ class GameAccessibilityService : AccessibilityService() {
             val x1 = (cx + half).coerceAtMost(w - 1)
             val cols = ((x1 - x0) / step) + 1
             val rows = ((bottom - top) / step) + 1
+            val ice = Array(rows) { BooleanArray(cols) }
+            val red = Array(rows) { BooleanArray(cols) }
             val white = Array(rows) { BooleanArray(cols) }
-            var coloredHits = 0
 
             for (ry in 0 until rows) {
                 val y = top + ry * step
@@ -123,61 +170,24 @@ class GameAccessibilityService : AccessibilityService() {
                 for (rx in 0 until cols) {
                     val x = x0 + rx * step
                     if (x > x1) continue
-                    val c = bitmap.getPixel(x, y)
-                    val r = Color.red(c)
-                    val g = Color.green(c)
-                    val b = Color.blue(c)
+                    val color = bitmap.getPixel(x, y)
+                    val r = Color.red(color)
+                    val g = Color.green(color)
+                    val b = Color.blue(color)
 
-                    // Blue/cyan ice and strongly red vehicles.
-                    val ice = b > 145 && g > 130 && b > r * 1.08f && b - r > 18
-                    val redCar = r > 145 && r > g * 1.30f && r > b * 1.20f && g < 155
-                    if (ice || redCar) coloredHits++
-
-                    // Do not treat individual white snowflakes as obstacles.
-                    // White objects count only when they form a sizeable connected shape.
+                    ice[ry][rx] = b > 145 && g > 130 && b > r * 1.08f && b - r > 18
+                    red[ry][rx] = r > 145 && r > g * 1.30f && r > b * 1.20f && g < 155
                     white[ry][rx] = r > 205 && g > 205 && b > 205 &&
                         abs(r - g) < 32 && abs(g - b) < 32 && abs(r - b) < 32
                 }
             }
 
-            val seen = Array(rows) { BooleanArray(cols) }
-            var largeWhiteObjects = 0
-            for (ry in 0 until rows) {
-                for (rx in 0 until cols) {
-                    if (!white[ry][rx] || seen[ry][rx]) continue
-                    val queue = ArrayDeque<Pair<Int, Int>>()
-                    queue.add(ry to rx)
-                    seen[ry][rx] = true
-                    var area = 0
-                    var minY = ry
-                    var maxY = ry
-                    var minX = rx
-                    var maxX = rx
-                    while (queue.isNotEmpty()) {
-                        val (cy, cx2) = queue.removeFirst()
-                        area++
-                        minY = minOf(minY, cy)
-                        maxY = maxOf(maxY, cy)
-                        minX = minOf(minX, cx2)
-                        maxX = maxOf(maxX, cx2)
-                        val neighbors = arrayOf(
-                            (cy - 1) to cx2, (cy + 1) to cx2,
-                            cy to (cx2 - 1), cy to (cx2 + 1)
-                        )
-                        for ((ny, nx) in neighbors) {
-                            if (ny in 0 until rows && nx in 0 until cols &&
-                                white[ny][nx] && !seen[ny][nx]) {
-                                seen[ny][nx] = true
-                                queue.add(ny to nx)
-                            }
-                        }
-                    }
-                    if (area >= 12 && maxY - minY >= 3 && maxX - minX >= 2) {
-                        largeWhiteObjects += area
-                    }
-                }
-            }
-            scores[lane] = maxOf(coloredHits, largeWhiteObjects / 3)
+            // Count connected objects, not raw colored pixels. Isolated snowflakes
+            // and thin road markings therefore do not fill an entire lane score.
+            val objectCount = countObjects(ice, 8) +
+                countObjects(red, 8) +
+                countObjects(white, 12)
+            scores[lane] = objectCount * 10
         }
         return scores
     }
