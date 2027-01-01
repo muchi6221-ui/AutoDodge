@@ -18,6 +18,8 @@ class OverlayService : Service() {
     private var controls: LinearLayout? = null
     private var status: TextView? = null
     private var collapsed = false
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val refreshTask = object : Runnable { override fun run() { refreshStatus(); uiHandler.postDelayed(this, 500) } }
 
     override fun onCreate() {
         super.onCreate()
@@ -91,6 +93,7 @@ class OverlayService : Service() {
         })
         wm.addView(layout, params)
         panel = layout
+        uiHandler.post(refreshTask)
     }
 
     private fun toggleCollapsed() {
@@ -102,13 +105,17 @@ class OverlayService : Service() {
         if (GameAccessibilityService.instance?.isAutoRunning() == true) "Автоуклонение включено (эксперимент)." else "Служба управления подключена. Нажми запуск автоуклонения."
     else "Включи AUTO DODGE в настройках специальных возможностей Android."
 
-    private fun refreshStatus() { status?.text = serviceStatus() }
+    private fun refreshStatus() {
+        val svc = GameAccessibilityService.instance
+        status?.text = if (svc?.isAutoRunning() == true) svc.diagnosticStatus() else serviceStatus()
+    }
     private fun actionButton(label: String, action: () -> Unit) = Button(this).apply {
         text = label
         setOnClickListener { action() }
     }
 
     override fun onDestroy() {
+        uiHandler.removeCallbacks(refreshTask)
         panel?.let { wm.removeView(it) }
         panel = null
         super.onDestroy()
